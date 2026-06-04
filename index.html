@@ -1,1 +1,219 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa Comercios Córdoba</title>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.css"/>
+<link rel="stylesheet" href="https://unpkg.com/leaflet.markercluster@1.5.3/dist/MarkerCluster.Default.css"/>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  body { font-family: 'Segoe UI', sans-serif; background:#1a1a2e; color:#eee; height:100vh; display:flex; flex-direction:column; }
+  #header {
+    background: linear-gradient(135deg,#16213e,#0f3460);
+    padding: 8px 16px; display:flex; align-items:center; gap:12px;
+    border-bottom: 2px solid #e94560; flex-shrink:0; flex-wrap:wrap;
+  }
+  #header h1 { font-size:1rem; font-weight:700; color:#e94560; letter-spacing:1px; white-space:nowrap; }
+  #searchbox {
+    flex:1; min-width:160px; max-width:300px;
+    padding:5px 12px; border-radius:20px;
+    border:1px solid #e94560; background:#0f3460;
+    color:#fff; font-size:0.8rem; outline:none;
+  }
+  #searchbox::placeholder { color:#666; }
+  #counter { font-size:0.75rem; color:#aaa; white-space:nowrap; }
+  #counter b { color:#e94560; }
+  #main { display:flex; flex:1; overflow:hidden; }
+  #map { flex:1; }
+  #sidebar {
+    width:210px; background:#16213e; border-left:1px solid #0f3460;
+    overflow-y:auto; flex-shrink:0; padding:8px 6px;
+  }
+  #sidebar h3 { font-size:0.72rem; color:#666; text-transform:uppercase; letter-spacing:1px; margin-bottom:6px; padding:0 4px; }
+  .cat-item {
+    display:flex; align-items:center; gap:7px;
+    padding:4px 6px; border-radius:5px; cursor:pointer;
+    margin-bottom:1px; transition:background 0.1s; user-select:none;
+  }
+  .cat-item:hover { background:#0f3460; }
+  .cat-item.disabled { opacity:0.3; }
+  .cat-dot { width:10px; height:10px; border-radius:50%; flex-shrink:0; }
+  .cat-label { font-size:0.74rem; flex:1; line-height:1.3; }
+  .cat-count { font-size:0.68rem; color:#666; }
+  .leaflet-popup-content-wrapper {
+    background:#16213e !important; border:1px solid #e94560 !important;
+    border-radius:8px !important; color:#eee !important;
+  }
+  .leaflet-popup-tip { background:#e94560 !important; }
+  .leaflet-popup-content { margin: 10px 12px !important; }
+  .popup-title { font-size:0.85rem; font-weight:700; color:#e94560; margin-bottom:7px; border-bottom:1px solid #0f3460; padding-bottom:4px; }
+  .popup-row { font-size:0.76rem; margin:3px 0; display:flex; gap:5px; }
+  .popup-label { color:#888; min-width:85px; flex-shrink:0; }
+  .popup-val { color:#eee; word-break:break-all; }
+  .popup-cupones { margin-top:7px; padding:4px 8px; background:#0f3460; border-radius:5px; font-size:0.78rem; text-align:center; border:1px solid #e94560; }
+  .popup-cupones span { color:#e94560; font-weight:700; font-size:1rem; }
+  .filter-btns { display:flex; gap:4px; margin-bottom:7px; }
+  .fbtn { flex:1; font-size:0.68rem; padding:3px; background:#0f3460; border:1px solid #e94560; color:#e94560; border-radius:4px; cursor:pointer; }
+  .fbtn:hover { background:#e94560; color:#fff; }
+  #loading {
+    position:fixed; inset:0; background:#1a1a2e;
+    display:flex; flex-direction:column; align-items:center; justify-content:center;
+    z-index:9999; gap:14px;
+  }
+  #loading p { color:#e94560; font-size:0.95rem; }
+  #progress { width:220px; height:4px; background:#0f3460; border-radius:2px; overflow:hidden; }
+  #progress-bar { height:100%; background:#e94560; width:0%; transition:width 0.4s; }
+  .spinner { width:36px; height:36px; border:3px solid #0f3460; border-top-color:#e94560; border-radius:50%; animation:spin 0.8s linear infinite; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .marker-cluster-small { background-color:rgba(233,69,96,0.2); }
+  .marker-cluster-small div { background-color:rgba(233,69,96,0.7); }
+  .marker-cluster-medium { background-color:rgba(233,69,96,0.3); }
+  .marker-cluster-medium div { background-color:rgba(233,69,96,0.8); }
+  .marker-cluster-large { background-color:rgba(233,69,96,0.4); }
+  .marker-cluster-large div { background-color:rgba(233,69,96,0.9); }
+  .marker-cluster div { width:30px; height:30px; margin-left:5px; margin-top:5px; text-align:center; border-radius:15px; font-size:12px; color:#fff; font-weight:700; line-height:30px; }
+</style>
+</head>
+<body>
 
+<div id="loading">
+  <div class="spinner"></div>
+  <p id="loading-msg">Cargando datos...</p>
+  <div id="progress"><div id="progress-bar"></div></div>
+</div>
+
+<div id="header">
+  <h1>📍 COMERCIOS CÓRDOBA</h1>
+  <input id="searchbox" type="text" placeholder="Buscar nombre, CUIT, localidad, rubro...">
+  <div id="counter">Mostrando <b id="cnt">0</b> comercios</div>
+</div>
+
+<div id="main">
+  <div id="map"></div>
+  <div id="sidebar">
+    <h3>Rubros</h3>
+    <div class="filter-btns">
+      <button class="fbtn" id="btn-all">Todos</button>
+      <button class="fbtn" id="btn-none">Ninguno</button>
+    </div>
+    <div id="cat-list"></div>
+  </div>
+</div>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://unpkg.com/leaflet.markercluster@1.5.3/dist/leaflet.markercluster.js"></script>
+<script src="data.js"></script>
+<script>
+window.addEventListener('load', function() {
+  var bar = document.getElementById('progress-bar');
+  var msg = document.getElementById('loading-msg');
+  bar.style.width = '30%';
+  msg.textContent = 'Iniciando mapa...';
+  setTimeout(function() {
+    var map = L.map('map', { center: [-31.7, -63.9], zoom: 8, preferCanvas: true });
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      attribution: '© OpenStreetMap', maxZoom: 19
+    }).addTo(map);
+    bar.style.width = '55%';
+    msg.textContent = 'Creando marcadores...';
+    var activeCats = new Set(Object.keys(CAT_COLORS));
+    var searchTerm = '';
+    var iconCache = {};
+    function getIcon(color) {
+      if (iconCache[color]) return iconCache[color];
+      var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="14" height="14" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10" fill="' + color + '" stroke="#fff" stroke-width="3"/></svg>';
+      iconCache[color] = L.divIcon({ html: svg, className: '', iconSize:[14,14], iconAnchor:[7,7], popupAnchor:[0,-9] });
+      return iconCache[color];
+    }
+    function fmt(n) { return (n||0).toLocaleString('es-AR'); }
+    var allMarkers = [];
+    for (var i = 0; i < RAW.length; i++) {
+      var r = RAW[i];
+      var m = L.marker([r.lat, r.lng], { icon: getIcon(CAT_COLORS[r.cat] || '#888') });
+      m._d = r;
+      m.bindPopup(function(layer) {
+        var d = layer._d;
+        return '<div class="popup-title">' + (d.name||'Sin nombre') + '</div>' +
+          '<div class="popup-row"><span class="popup-label">CUIT:</span><span class="popup-val">' + (d.cuit||'-') + '</span></div>' +
+          '<div class="popup-row"><span class="popup-label">Teléfono:</span><span class="popup-val">' + (d.tel||'-') + '</span></div>' +
+          '<div class="popup-row"><span class="popup-label">Email:</span><span class="popup-val">' + (d.email||'-') + '</span></div>' +
+          '<div class="popup-row"><span class="popup-label">Cond. Fiscal:</span><span class="popup-val">' + (d.iva||'-') + '</span></div>' +
+          '<div class="popup-row"><span class="popup-label">Rubro:</span><span class="popup-val">' + (d.rubro||'-') + '</span></div>' +
+          '<div class="popup-row"><span class="popup-label">Dirección:</span><span class="popup-val">' + (d.dir||'-') + '</span></div>' +
+          '<div class="popup-cupones">🎟 Cupones vendidos: <span>' + fmt(d.cupones) + '</span></div>';
+      }, { maxWidth: 260 });
+      allMarkers.push(m);
+    }
+    bar.style.width = '80%';
+    msg.textContent = 'Agrupando puntos...';
+    setTimeout(function() {
+      var cluster = L.markerClusterGroup({
+        chunkedLoading: true, chunkInterval: 100, chunkDelay: 50,
+        maxClusterRadius: 50, showCoverageOnHover: false,
+        zoomToBoundsOnClick: true, disableClusteringAtZoom: 15
+      });
+      function rebuildCluster() {
+        cluster.clearLayers();
+        var s = searchTerm.toLowerCase();
+        var shown = 0;
+        var toAdd = [];
+        for (var i = 0; i < allMarkers.length; i++) {
+          var m = allMarkers[i];
+          var d = m._d;
+          if (!activeCats.has(d.cat)) continue;
+          if (s && !(
+            (d.name && d.name.toLowerCase().indexOf(s) >= 0) ||
+            (d.cuit && String(d.cuit).indexOf(s) >= 0) ||
+            (d.dir  && d.dir.toLowerCase().indexOf(s) >= 0) ||
+            (d.rubro && d.rubro.toLowerCase().indexOf(s) >= 0)
+          )) continue;
+          toAdd.push(m);
+          shown++;
+        }
+        cluster.addLayers(toAdd);
+        document.getElementById('cnt').textContent = shown.toLocaleString('es-AR');
+      }
+      cluster.addTo(map);
+      rebuildCluster();
+      bar.style.width = '100%';
+      setTimeout(function() { document.getElementById('loading').style.display = 'none'; }, 300);
+      var st;
+      document.getElementById('searchbox').addEventListener('input', function() {
+        clearTimeout(st);
+        var v = this.value;
+        st = setTimeout(function() { searchTerm = v; rebuildCluster(); }, 350);
+      });
+      var catCounts = {};
+      RAW.forEach(function(r) { catCounts[r.cat] = (catCounts[r.cat]||0)+1; });
+      var catList = document.getElementById('cat-list');
+      Object.keys(CAT_COLORS).sort().forEach(function(cat) {
+        var el = document.createElement('div');
+        el.className = 'cat-item';
+        el.dataset.cat = cat;
+        el.innerHTML = '<div class="cat-dot" style="background:' + CAT_COLORS[cat] + '"></div>' +
+          '<span class="cat-label">' + cat + '</span>' +
+          '<span class="cat-count">' + (catCounts[cat]||0).toLocaleString() + '</span>';
+        el.addEventListener('click', function() {
+          var c = this.dataset.cat;
+          if (activeCats.has(c)) { activeCats.delete(c); this.classList.add('disabled'); }
+          else { activeCats.add(c); this.classList.remove('disabled'); }
+          rebuildCluster();
+        });
+        catList.appendChild(el);
+      });
+      document.getElementById('btn-all').addEventListener('click', function() {
+        document.querySelectorAll('.cat-item').forEach(function(el) { activeCats.add(el.dataset.cat); el.classList.remove('disabled'); });
+        rebuildCluster();
+      });
+      document.getElementById('btn-none').addEventListener('click', function() {
+        document.querySelectorAll('.cat-item').forEach(function(el) { activeCats.delete(el.dataset.cat); el.classList.add('disabled'); });
+        rebuildCluster();
+      });
+    }, 50);
+  }, 50);
+});
+</script>
+</body>
+</html>
